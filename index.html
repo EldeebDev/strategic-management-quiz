@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ذاكر واختبر</title>
+<meta name="claude:search" content="منصة مذاكرة واختبارات بالعربية. يجيب الطالب عن أسئلة صح وخطأ واختيار من متعدد ومقالية، ويرى التصحيح فورًا ثم تحليل نقاط الضعف حسب الموضوع.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fffdf8;--fg:#262521;--mute:#6d695f;--line:#e4ddca;--gold:#a67c12;--ok:#177a45;--no:#b3332b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c1b18;--fg:#eeeae0;--mute:#aaa596;--line:#413d32;--gold:#d9b04a;--ok:#5fcf8e;--no:#ff837a;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c1b18;--fg:#eeeae0;--mute:#aaa596;--line:#413d32;--gold:#d9b04a;--ok:#5fcf8e;--no:#ff837a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.8 "IBM Plex Sans Arabic",Tahoma,sans-serif}
+main{max-width:40rem;margin:auto;padding:1.25rem}
+h1{font-size:1.7rem;margin:.5rem 0;border-bottom:3px solid var(--gold)}
+h2{font-size:1.2rem}
+button,select,textarea,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.6rem 1rem;max-width:100%}
+select,textarea{width:100%}
+button{cursor:pointer}
+button:disabled{cursor:default}
+.main{background:var(--gold);border-color:var(--gold);color:var(--bg);font-weight:600}
+.opt{display:block;width:100%;text-align:start;margin:.5rem 0}
+.sel{border:2px solid var(--gold)}
+.ok{border:2px solid var(--ok);color:var(--ok)}
+.no{border:2px solid var(--no);color:var(--no)}
+.dots{display:flex;flex-wrap:wrap;gap:3px}
+.dots i{flex:1;min-width:6px;height:6px;background:var(--line)}
+.dots i.g{background:var(--ok)}.dots i.r{background:var(--no)}.dots i.c{background:var(--gold)}
+.mute{color:var(--mute);font-size:.9rem}
+.pre{white-space:pre-wrap}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+td,th{border-bottom:1px solid var(--line);padding:.4rem;text-align:start}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="questions.js"></script>
+<script>
+const app=document.getElementById('app'),KEY='quiz-v1';
+let bank=[],bad=0,S=null,note='',exported='';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const filled=s=>String(s??'').trim()!=='';
+function valid(q){
+ if(!q||![q.question,q.subject,q.topic].every(filled))return false;
+ if(q.type==='tf')return typeof q.answer==='boolean';
+ if(q.type==='mcq')return Array.isArray(q.options)&&q.options.length>1&&Number.isInteger(q.answer)&&q.answer>=1&&q.answer<=q.options.length;
+ return q.type==='essay'&&filled(q.model);
+}
+function setBank(list){const v=list.filter(valid);bad=list.length-v.length;if(v.length)bank=v;return v.length}
+function save(){try{S?localStorage.setItem(KEY,JSON.stringify(S)):localStorage.removeItem(KEY)}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.list.every(valid))S=s}catch(e){}}
+const uniq=a=>[...new Set(a)];
+const $=id=>document.getElementById(id);
+function on(id,fn){const e=$(id);if(e)e.onclick=fn}
+
+function home(subject){
+ const subs=uniq(bank.map(q=>q.subject));subject=subs.includes(subject)?subject:subs[0];
+ const topics=uniq(bank.filter(q=>q.subject===subject).map(q=>q.topic));
+ app.innerHTML=`<h1>ذاكر واختبر</h1>
+ ${S?'<p><button class="main" id="resume">أكمل الاختبار السابق</button></p>':''}
+ ${bank.length?`<p><label>المادة<select id="sub">${subs.map(s=>`<option ${s===subject?'selected':''}>${esc(s)}</option>`).join('')}</select></label></p>
+ <p><label>الموضوع<select id="top"><option value="">كل الموضوعات</option>${topics.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></p>
+ <p><label><input type="checkbox" id="mix" checked> ترتيب عشوائي للأسئلة</label></p>
+ <p><button class="main" id="start">ابدأ الاختبار</button></p>`:'<p>لا توجد أسئلة صالحة. استورد ملفًا.</p>'}
+ ${bad?`<p class="no">تم تجاهل ${bad} سؤال لنقص بيانات أو إجابة.</p>`:''}
+ <details ${note?'open':''}><summary>استيراد بنك أسئلة (JSON أو Excel)</summary>
+ <p><input type="file" id="file" accept=".json,.xlsx"></p><p class="mute">الاستيراد يظهر على جهازك فقط. لنشره لزملائك ضع المحتوى التالي في ملف questions.js.</p><p>${esc(note)}</p>
+ ${exported?`<textarea rows="5" dir="ltr" readonly>${esc(exported)}</textarea>`:''}</details>`;
+ if($('sub'))$('sub').onchange=e=>home(e.target.value);
+ on('resume',quiz);
+ on('start',()=>{const t=$('top').value;start(bank.filter(q=>q.subject===subject&&(!t||q.topic===t)),$('mix').checked)});
+ $('file').onchange=e=>importFile(e.target.files[0]);
+}
+function fromRow(r){
+ const q={...r,type:String(r.type).trim().toLowerCase()};
+ if(q.type==='tf')q.answer={true:true,false:false,'صح':true,'خطأ':false}[String(r.answer).trim().toLowerCase()];
+ if(q.type==='mcq'){q.options=String(r.options??'').split('|').map(s=>s.trim()).filter(Boolean);q.answer=Number(r.answer)}
+ return q;
+}
+async function importFile(f){
+ if(!f)return;
+ try{
+  let list;
+  if(/\.json$/i.test(f.name))list=JSON.parse(await f.text());
+  else{const wb=XLSX.read(await f.arrayBuffer());list=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]).map(fromRow)}
+  const n=setBank(list);
+  note=n?`تم استيراد ${n} سؤال.`:'لم نجد أي سؤال صالح. راجع أسماء الأعمدة.';
+  if(n)exported='window.BANK = '+JSON.stringify(bank,null,1)+';';
+ }catch(e){note='تعذّرت قراءة الملف. تأكد أنه JSON أو XLSX سليم.'}
+ home();
+}
+function start(list,mix){
+ list=[...list];
+ if(mix)for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}
+ S={list,i:0,a:[]};save();quiz();
+}
+// a[i] = {v: إجابة الطالب, ok: true|false|null}
+function quiz(){
+ if(S.i>=S.list.length)return results();
+ const q=S.list[S.i],a=S.a[S.i],n=S.list.length;
+ const dots=S.list.map((_,k)=>`<i class="${S.a[k]?.ok===true?'g':S.a[k]?.ok===false?'r':k===S.i?'c':''}"></i>`).join('');
+ let body='';
+ if(q.type==='essay'){
+  body=`<textarea id="txt" rows="5" aria-label="إجابتك" ${a?'readonly':''}>${esc(a?.v)}</textarea>`;
+  if(a)body+=`<h2>الإجابة النموذجية</h2><p class="pre">${esc(q.model)}</p><p>قارن ثم قيّم إجابتك:</p>
+  <button id="yes" class="${a.ok===true?'ok':''}">إجابتي صحيحة</button> <button id="nope" class="${a.ok===false?'no':''}">إجابتي خاطئة</button>`;
+ }else{
+  const opts=q.type==='tf'?[[true,'صح'],[false,'خطأ']]:q.options.map((o,k)=>[k+1,o]);
+  body=opts.map(([v,t])=>{
+   let c='',m='';
+   if(a){if(v===q.answer){c='ok';m=' ✓'}else if(v===a.v){c='no';m=' ✗'}}
+   return `<button class="opt ${c}" data-v="${v}" ${a?'disabled':''}>${esc(t)}${m}</button>`}).join('');
+  if(a)body+=`<h2 class="${a.ok?'ok':'no'}" style="border:0">${a.ok?'إجابة صحيحة':'إجابة خاطئة'}</h2>`;
+ }
+ app.innerHTML=`<div class="dots">${dots}</div><p class="mute">السؤال ${S.i+1} من ${n}، ${esc(q.topic)}</p>
+ <h2 class="pre">${esc(q.question)}</h2>${body}
+ ${a?`<p class="pre">${filled(q.explanation)?'الشرح: '+esc(q.explanation):'<span class="mute">لا يوجد شرح لهذا السؤال.</span>'}</p>
+ <p><button class="main" id="next" ${a.ok===null?'disabled':''}>${S.i+1<n?'السؤال التالي':'عرض النتيجة'}</button></p>`
+ :'<p><button class="main" id="send">تأكيد الإجابة</button> <span id="err" class="no" style="border:0" role="alert"></span></p>'}
+ <p><button id="quit">إعادة البدء</button></p>`;
+ let pick=null;
+ app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+  pick=b.dataset.v;app.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===b))});
+ on('send',()=>{
+  if(q.type==='essay'){const v=$('txt').value.trim();if(!v)return $('err').textContent='اكتب إجابتك أولًا.';S.a[S.i]={v,ok:null}}
+  else{if(pick===null)return $('err').textContent='اختر إجابة أولًا.';const v=q.type==='tf'?pick==='true':Number(pick);S.a[S.i]={v,ok:v===q.answer}}
+  save();quiz();
+ });
+ on('yes',()=>{a.ok=true;save();quiz()});
+ on('nope',()=>{a.ok=false;save();quiz()});
+ on('next',()=>{S.i++;save();quiz();scrollTo(0,0)});
+ on('quit',()=>{S=null;save();home()});
+}
+function results(){
+ const n=S.list.length,right=S.a.filter(a=>a.ok).length,t={};
+ S.list.forEach((q,i)=>{const k=q.subject+' / '+q.topic;t[k]??={name:q.topic,c:0,n:0};t[k].n++;if(S.a[i].ok)t[k].c++});
+ const rows=Object.values(t).map(r=>({...r,p:Math.round(r.c/r.n*100)}));
+ const names=f=>rows.filter(f).map(r=>esc(r.name)).join('، ');
+ const weak=names(r=>r.p<60),mid=names(r=>r.p>=60&&r.p<80),strong=names(r=>r.p>=80);
+ app.innerHTML=`<h1>نتيجتك ${Math.round(right/n*100)}%</h1>
+ <p>عدد الأسئلة: ${n}<br><span class="ok" style="border:0">الصحيحة: ${right}</span><br><span class="no" style="border:0">الخاطئة: ${n-right}</span><br>المقالية: ${S.list.filter(q=>q.type==='essay').length}</p>
+ <div class="wrap"><table><tr><th>الموضوع</th><th>صحيح</th><th>خطأ</th><th>الأداء</th></tr>
+ ${rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.c}</td><td>${r.n-r.c}</td><td class="${r.p<60?'no':r.p>=80?'ok':''}" style="border-width:0 0 1px">${r.p}%</td></tr>`).join('')}</table></div>
+ ${strong?`<p><b>نقاط قوتك:</b> ${strong}</p>`:''}${mid?`<p><b>تحتاج تدريبًا إضافيًا:</b> ${mid}</p>`:''}
+ <p>${weak?`<b>راجع مرة أخرى:</b> ${weak}`:'لا يوجد موضوع أقل من 60%.'}</p>
+ <p><button class="main" id="again">أعد الاختبار</button> <button id="home">الصفحة الرئيسية</button></p>`;
+ on('again',()=>start(S.list,true));
+ on('home',()=>{S=null;save();home()});
+}
+setBank(window.BANK||[]);load();home();
+</script>
+</body>
+</html>
